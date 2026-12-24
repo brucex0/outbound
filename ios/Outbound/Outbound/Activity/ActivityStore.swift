@@ -54,6 +54,7 @@ final class ActivityStore: ObservableObject {
     @Published private(set) var latestRecordedActivityAcceptance: RecordedActivityAcceptance?
     private var uploadingActivityIDs: Set<UUID> = []
     var synchronizationRequested: (() -> Void)?
+    private(set) var journalSyncNeedsRetry = false
     var socialFeedChanged: ((SocialFeedChange, ActivityAccountContext) -> Void)?
     func retrySynchronization() {
         let context = ActivityAccountBoundary.current
@@ -84,6 +85,7 @@ final class ActivityStore: ObservableObject {
             invalidatedWorkoutLinkIDs.removeAll()
             repositoryProjection = .init()
             repositorySnapshot = .init()
+            journalSyncNeedsRetry = false
             latestRecordedActivityAcceptance = nil
             accountStatistics = nil
             statisticsAccountKey = nil
@@ -1019,6 +1021,7 @@ final class ActivityStore: ObservableObject {
             if let journal, journal.hasChanges {
                 await refreshRepositoryProjection()
                 try ActivityAccountBoundary.validate()
+                synchronizationRequested?()
                 await trackJournalUpdate(journal.draft)
             }
         }
@@ -1029,6 +1032,7 @@ final class ActivityStore: ObservableObject {
             try await persistence.updateJournal(journal, for: id)
             await refreshRepositoryProjection()
             try ActivityAccountBoundary.validate()
+            synchronizationRequested?()
             await trackJournalUpdate(journal.draft)
         }
     }
@@ -1165,6 +1169,7 @@ final class ActivityStore: ObservableObject {
             for activityID in pendingIDs {
                 await syncActivityIfPossible(id: activityID)
             }
+            await syncPendingJournals()
             for activity in activities where activity.sync?.serverActivityId != nil {
                 await syncPhotosIfPossible(activityID: activity.id)
             }
@@ -1260,6 +1265,69 @@ final class ActivityStore: ObservableObject {
                 )
             }
         }
+    }
+
+    private func syncPendingJournals() async {
+        var needsRetry = false
+        var didChange = false
+        defer {
+            if ActivityAccountBoundary.context == ActivityAccountBoundary.current, !Task.isCancelled {
+                journalSyncNeedsRetry = needsRetry
+            }
+        }
+        let ids: [UUID]
+        do {
+            ids = try await persistence.pendingJournalIDs()
+        } catch is CancellationError {
+            return
+        } catch {
+            ActivityDiagnosticLog.error(.persistence, "Activity journal outbox read failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+            needsRetry = true
+            return
+        }
+        for id in ids {
+            // A second device or a local save may change the work during an await.
+            // Limit attempts per pass, leaving further work to the existing backoff.
+            for attempt in 1...3 {
+                do {
+                    try Task.checkCancellation()
+                    guard let upload = try await persistence.prepareJournalUpload(for: id) else { break }
+                    let response: ActivityJournalMutationResult
+                    do {
+                        response = try await api.saveActivityJournal(serverID: upload.serverID, mutation: upload.mutation)
+                    } catch {
+                        if case APIError.http(400, _, _) = error {
+                            try await persistence.rejectJournalUpload(upload, for: id)
+                        }
+                        throw error
+                    }
+                    if try await persistence.finishJournalUpload(upload, for: id, result: response) {
+                        didChange = true
+                        try ActivityAccountBoundary.validate()
+                        await analyticsManager?.track(.init(.featureExposed, properties: [
+                            .feature: .string("activity_journal"),
+                            .result: .string(response.result == .saved ? "synced" : "reconciled")
+                        ]))
+                    }
+                    if attempt == 3 { needsRetry = true }
+                } catch is CancellationError {
+                    return
+                } catch ActivityJournalUploadError.exceedsServerLimits {
+                    ActivityDiagnosticLog.error(.sync, "Activity journal sync deferred reason=entry_exceeds_limits")
+                    break
+                } catch {
+                    ActivityDiagnosticLog.error(.sync, "Activity journal sync failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                    if case let APIError.http(statusCode, _, _) = error,
+                       (400..<500).contains(statusCode), statusCode != 408, statusCode != 429 {
+                        // Keep the local journal for the next edit or normal lifecycle sync.
+                        break
+                    }
+                    needsRetry = true
+                    break
+                }
+            }
+        }
+        if didChange { await refreshRepositoryProjection() }
     }
 
     private func syncActivityIfPossible(id: UUID) async {
@@ -1374,7 +1442,7 @@ final class ActivityStore: ObservableObject {
                         remoteUploadedAt: remotePhoto.updatedAt, remoteThumbnailURL: remotePhoto.thumbnailUrl?.absoluteString))
                 }
                 canonical = copy(canonical, photos: canonicalPhotos, sync: synced)
-                    guard let adopted = try await persistence.adoptCanonical(canonical, replacing: activity, generation: generation, canonicalGeneration: canonicalGeneration, receipt: response.reconciliation) else {
+                    guard let adopted = try await persistence.adoptCanonical(canonical, replacing: activity, generation: generation, canonicalGeneration: canonicalGeneration, receipt: response.reconciliation, remoteJournal: remote.journal) else {
                         await refreshRepositoryProjection()
                         return // An edit won the race. Keep the original pending and retry its current generation.
                     }
@@ -1742,11 +1810,19 @@ final class ActivityStore: ObservableObject {
                     continue
                 }
 
-                guard let clientExtras = remote.clientData else { continue }
+                guard let clientExtras = remote.clientData else {
+                    if let journal = remote.journal {
+                        _ = try await persistence.observeRemoteJournal(journal, activityID: activityID, serverID: remote.id)
+                    }
+                    continue
+                }
                 let legacy = try await persistence.verifiedLegacyActivity(serverID: remote.id, clientID: activityID)
                 let baseline = try await persistence.uploadSnapshot(for: activityID)
                 let local = baseline?.activity ?? legacy
                 if let local, remote.clientUpdatedAt == nil {
+                    if let journal = remote.journal {
+                        _ = try await persistence.observeRemoteJournal(journal, activityID: activityID, serverID: remote.id)
+                    }
                     guard let baselineGeneration = baseline?.generation else { continue }
                     let upgradeState = SavedActivitySyncState(
                         clientActivityId: clientID,
@@ -1760,7 +1836,12 @@ final class ActivityStore: ObservableObject {
                     continue
                 }
                 // A remote read never acknowledges a pending mutation generation.
-                if let local, local.sync?.isSynced != true { continue }
+                if let local, local.sync?.isSynced != true {
+                    if let journal = remote.journal {
+                        _ = try await persistence.observeRemoteJournal(journal, activityID: activityID, serverID: remote.id)
+                    }
+                    continue
+                }
 
                 if preserveCachedRoutes, let local, remote.updatedAt > (local.sync?.syncedAt ?? .distantPast) { invalidatedRoutes.insert(activityID) }
                 let synced = SavedActivitySyncState(
@@ -1772,7 +1853,7 @@ final class ActivityStore: ObservableObject {
                     localUpdatedAt: remote.clientUpdatedAt ?? remote.updatedAt
                 )
                 let restored = restoredActivity(remote, id: activityID, extras: clientExtras, local: local, sync: synced, route: preserveCachedRoutes ? local?.route : remote.route)
-                guard try await persistence.applyRemoteBaseline(restored, expectedGeneration: baseline?.generation, completion: remote.completion, observesCompletion: remote.completionPolicyVersion == "manual-completion-v1") else { continue }
+                guard try await persistence.applyRemoteBaseline(restored, expectedGeneration: baseline?.generation, completion: remote.completion, observesCompletion: remote.completionPolicyVersion == "manual-completion-v1", remoteJournal: remote.journal) else { continue }
                 await refreshRepositoryProjection()
                 activityRevision += 1
                 restoredCount += 1

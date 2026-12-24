@@ -225,17 +225,12 @@ struct PostRunSummaryView: View {
     private var journalEntryPoint: some View {
         DisclosureGroup {
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                ActivityJournalPrivacyLabel()
+                ActivityJournalPrivacyLabel(isAccountJournal: ActivityAccountBoundary.current.owner.hasPrefix("account:"))
                 ActivityJournalNoteField(note: $journalNote, focus: $focusedInput, field: .journal)
             }
             .padding(.top, OutboundSpacing.compact)
         } label: {
-            Label(
-                String(localized: "activity.journal.add_note", defaultValue: "Add a note"),
-                systemImage: "square.and.pencil"
-            )
-            .outboundTextStyle(.sectionHeading)
-            .outboundTapTarget()
+            ActivityJournalDisclosureLabel(title: String(localized: "activity.journal.add_note", defaultValue: "Add a note"))
         }
         .padding(.horizontal, OutboundSpacing.screen)
         .padding(.top, OutboundSpacing.compact)

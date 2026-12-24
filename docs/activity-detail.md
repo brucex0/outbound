@@ -61,9 +61,9 @@ Limitations vs Strava and category expectations:
 
 ## iPhone activity journal
 
-- Open a saved or imported activity and use Edit Activity to write a private note or comma-separated tags. Use an existing tag to reuse its label. Save commits the draft and Cancel discards it. Add a note in post-run review to save it with the activity. Discard or an interrupted review drops the unsaved note with the other review-only drafts.
+- Open Journal below Photos in a saved or imported activity to read a private note and tags. In Edit Activity, tap Journal below Photos to open the fields and focus the note. Close the section to keep the draft and dismiss the keyboard. Use an existing tag to reuse its label. Save commits the draft and Cancel discards it. Add a note in post-run review to save it with the activity. Discard or an interrupted review drops the unsaved note with the other review-only drafts.
 - My Activities searches saved titles, notes, and tags on this iPhone. A tag filter matches the full tag and can be combined with search. Load older activities during title search to include more synced history.
-- Plainstride keeps journal entries on the iPhone that saved them. The owner sees the note and tags in activity detail. Social posts, share cards, and route exports never receive them. See [activity repositories](activity-repository.md) for persistence.
+- Signed-in journals save on the iPhone first and sync privately with the account when connected. Guest journals stay on the iPhone. Social posts, share cards, route exports, and AI features never receive notes or tags. See [activity repositories](activity-repository.md) for persistence.
 
 ## Strava Comparison
 

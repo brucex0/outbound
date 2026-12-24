@@ -122,8 +122,21 @@ actor ActivityPersistence {
     func updateSyncState(_ state: SavedActivitySyncState, for id: UUID, expectedGeneration: UInt64) throws {
         try LocalActivityStore.updateSyncState(state, for: id, expectedGeneration: expectedGeneration)
     }
-    func applyRemoteBaseline(_ activity: SavedActivity, expectedGeneration: UInt64?, completion: ActivityCompletionAssociation? = nil, observesCompletion: Bool = false) throws -> Bool {
-        try LocalActivityStore.applyRemoteBaseline(activity, expectedGeneration: expectedGeneration, completion: completion, observesCompletion: observesCompletion)
+    func applyRemoteBaseline(_ activity: SavedActivity, expectedGeneration: UInt64?, completion: ActivityCompletionAssociation? = nil, observesCompletion: Bool = false, remoteJournal: ActivityJournalServerValue? = nil) throws -> Bool {
+        try LocalActivityStore.applyRemoteBaseline(activity, expectedGeneration: expectedGeneration, completion: completion, observesCompletion: observesCompletion, remoteJournal: remoteJournal)
+    }
+    func observeRemoteJournal(_ value: ActivityJournalServerValue, activityID: UUID, serverID: String) throws -> Bool {
+        try LocalActivityStore.observeRemoteJournal(value, activityID: activityID, serverID: serverID)
+    }
+    func pendingJournalIDs() throws -> [UUID] { try LocalActivityStore.pendingJournalIDs() }
+    func prepareJournalUpload(for id: UUID) throws -> ActivityJournalUpload? {
+        try LocalActivityStore.prepareJournalUpload(for: id)
+    }
+    func finishJournalUpload(_ upload: ActivityJournalUpload, for id: UUID, result: ActivityJournalMutationResult) throws -> Bool {
+        try LocalActivityStore.finishJournalUpload(upload, for: id, result: result)
+    }
+    func rejectJournalUpload(_ upload: ActivityJournalUpload, for id: UUID) throws {
+        try LocalActivityStore.rejectJournalUpload(upload, for: id)
     }
     func mergePhotoMetadata(_ photos: [SavedPhoto], for id: UUID, appendIfGeneration: UInt64? = nil, order: [String]? = nil) throws {
         try LocalActivityStore.mergePhotoMetadata(photos, for: id, appendIfGeneration: appendIfGeneration, order: order)
@@ -140,10 +153,10 @@ actor ActivityPersistence {
         try LocalActivityStore.finishReconciliation(planning: planning, statistics: statistics, statisticsTicket: statisticsTicket)
     }
 
-    func adoptCanonical(_ canonical: SavedActivity, replacing source: SavedActivity, generation: UInt64, canonicalGeneration: UInt64?, receipt: ActivityReconciliationReceipt) throws -> SavedActivity? {
+    func adoptCanonical(_ canonical: SavedActivity, replacing source: SavedActivity, generation: UInt64, canonicalGeneration: UInt64?, receipt: ActivityReconciliationReceipt, remoteJournal: ActivityJournalServerValue? = nil) throws -> SavedActivity? {
         try validateJournalAccount()
         guard let adopted = try LocalActivityStore.adoptCanonical(canonical, replacing: source, generation: generation,
-            canonicalGeneration: canonicalGeneration, receipt: receipt) else { return nil }
+            canonicalGeneration: canonicalGeneration, receipt: receipt, remoteJournal: remoteJournal) else { return nil }
         for priorID in journalAdoptedIDs.keys.filter({ journalAdoptedIDs[$0] == source.id }) {
             journalAdoptedIDs[priorID] = adopted.id
         }
@@ -397,7 +410,8 @@ private nonisolated enum LocalActivityStore {
             throw ActivityJournalWriteConflict.activityUnavailable
         }
         if let entry {
-            manifest.records[index].journal = try entry.checkedValue(current: manifest.records[index].journal)
+            let edited = try entry.checkedValue(current: manifest.records[index].journal)
+            manifest.records[index].setLocalJournal(edited)
         }
         let nextGeneration = manifest.records[index].generation + (mutation ? 1 : 0)
         let journal = mutation ? try prepareCanonicalJournal(sourceID: activity.id, targetID: activity.id, generation: nextGeneration) : nil
@@ -420,7 +434,7 @@ private nonisolated enum LocalActivityStore {
         let latest = manifest.records[index].journal
         let edited = try journal.checkedValue(current: latest)
         guard latest != edited else { return }
-        manifest.records[index].journal = edited
+        manifest.records[index].setLocalJournal(edited)
         try writeManifest(manifest)
     }
 
@@ -520,7 +534,7 @@ private nonisolated enum LocalActivityStore {
         let journal = try prepareCanonicalJournal(sourceID: activity.id, targetID: activity.id, generation: generation)
         try saveRoute(activity.route, for: activity.id)
         let record = ActivityRepositoryRecord(owner: owner, generation: generation, activity: activity.withRoute(nil),
-            journal: index.flatMap { manifest.records[$0].journal })
+            journal: index.flatMap { manifest.records[$0].journal }, journalSync: index.flatMap { manifest.records[$0].journalSync })
         if let index { manifest.records[index] = record } else { manifest.records.append(record) }
         try writeManifest(manifest)
         try FileManager.default.removeItem(at: journal)
@@ -703,10 +717,10 @@ private nonisolated enum LocalActivityStore {
         let old = Dictionary(uniqueKeysWithValues: manifest.records.filter { $0.owner == owner }.map { ($0.activity.id, $0) })
         manifest.records.removeAll { $0.owner == owner }
         manifest.records += activities.map { activity in
-            let prior = old[activity.id]
-            let journal = newJournal?.0 == activity.id ? newJournal?.1.storedValue : prior?.journal
-            return ActivityRepositoryRecord(owner: owner, generation: prior?.generation ?? 1, activity: activity,
-                rejection: prior?.rejection, journal: journal)
+            var record = old[activity.id] ?? ActivityRepositoryRecord(owner: owner, generation: 1, activity: activity)
+            record.activity = activity
+            if let (id, journal) = newJournal, id == activity.id { record.setLocalJournal(journal.storedValue) }
+            return record
         }
         try writeManifest(manifest)
     }
@@ -755,21 +769,33 @@ private nonisolated enum LocalActivityStore {
         try writeManifest(manifest)
     }
 
-    static func applyRemoteBaseline(_ activity: SavedActivity, expectedGeneration: UInt64?, completion: ActivityCompletionAssociation?, observesCompletion: Bool) throws -> Bool {
+    static func applyRemoteBaseline(_ activity: SavedActivity, expectedGeneration: UInt64?, completion: ActivityCompletionAssociation?, observesCompletion: Bool, remoteJournal: ActivityJournalServerValue?) throws -> Bool {
         var manifest = try readManifest()
         let owner = ActivityAccountBoundary.context.owner
         let index = manifest.records.firstIndex { $0.owner == owner && $0.activity.id == activity.id }
+        var record = index.map { manifest.records[$0] }
+            ?? ActivityRepositoryRecord(owner: owner, generation: 0, activity: activity)
+        let observesJournal = index == nil || record.activity.sync?.serverActivityId == activity.sync?.serverActivityId
+        let journalChanged = observesJournal ? try record.observeJournal(remoteJournal) : false
         if let index {
-            guard manifest.records[index].generation == expectedGeneration,
-                  manifest.records[index].activity.sync?.isSynced == true,
-                  (manifest.records[index].activity.sync?.syncedAt ?? .distantPast) <= (activity.sync?.syncedAt ?? .distantPast) else { return false }
+            guard record.generation == expectedGeneration,
+                  record.activity.sync?.isSynced == true,
+                  (record.activity.sync?.syncedAt ?? .distantPast) <= (activity.sync?.syncedAt ?? .distantPast) else {
+                if journalChanged {
+                    manifest.records[index] = record
+                    try writeManifest(manifest)
+                }
+                return false
+            }
         } else if expectedGeneration != nil { return false }
         // Route preparation is journaled too: a remote baseline must not corrupt a
         // still-referenced sidecar if its manifest publication fails.
         let journal = try prepareCanonicalJournal(sourceID: activity.id, targetID: activity.id, generation: (index.map { manifest.records[$0].generation } ?? 0) + 1)
         try saveRoute(activity.route, for: activity.id)
         let baseline = index.map { activity.withPhotos(manifest.records[$0].activity.photos) } ?? activity
-        let record = ActivityRepositoryRecord(owner: owner, generation: (index.map { manifest.records[$0].generation } ?? 0) + 1, activity: baseline.withRoute(nil), journal: index.flatMap { manifest.records[$0].journal })
+        record.generation += 1
+        record.activity = baseline.withRoute(nil)
+        record.rejection = nil
         if let index { manifest.records[index] = record } else { manifest.records.append(record) }
         if observesCompletion, let serverID = activity.sync?.serverActivityId {
             var associations = manifest.confirmedCompletions[owner] ?? []
@@ -780,6 +806,73 @@ private nonisolated enum LocalActivityStore {
         try writeManifest(manifest)
         try FileManager.default.removeItem(at: journal)
         return true
+    }
+
+    static func observeRemoteJournal(_ value: ActivityJournalServerValue, activityID: UUID, serverID: String) throws -> Bool {
+        var manifest = try readManifest()
+        let owner = ActivityAccountBoundary.context.owner
+        guard let index = manifest.records.firstIndex(where: {
+            $0.owner == owner && $0.activity.id == activityID && $0.activity.sync?.serverActivityId == serverID
+        }), try manifest.records[index].observeJournal(value) else { return false }
+        try writeManifest(manifest)
+        return true
+    }
+
+    static func pendingJournalIDs() throws -> [UUID] {
+        let owner = ActivityAccountBoundary.context.owner
+        let manifest = try readManifest()
+        return manifest.records.compactMap { record in
+            guard record.owner == owner, record.hasPendingJournal,
+                  record.activity.sync?.serverActivityId != nil else { return nil }
+            return record.activity.id
+        }
+    }
+
+    static func prepareJournalUpload(for id: UUID) throws -> ActivityJournalUpload? {
+        var manifest = try readManifest()
+        let owner = ActivityAccountBoundary.context.owner
+        guard let index = manifest.records.firstIndex(where: { $0.owner == owner && $0.activity.id == id }),
+              let serverID = manifest.records[index].activity.sync?.serverActivityId,
+              manifest.records[index].hasPendingJournal else { return nil }
+        let record = manifest.records[index]
+        if let attempt = record.journalSync?.attempt { return .init(serverID: serverID, mutation: attempt) }
+
+        let entry = record.journal ?? ActivityJournalEntry()
+        guard entry.fitsServerLimits else { throw ActivityJournalUploadError.exceedsServerLimits }
+        var state = record.journalSync ?? ActivityJournalSyncState(pending: true)
+        let attempt = ActivityJournalMutation(baseRevision: state.server?.revision ?? 0, entry: entry)
+        state.attempt = attempt
+        manifest.records[index].journalSync = state
+        try writeManifest(manifest)
+        return .init(serverID: serverID, mutation: attempt)
+    }
+
+    static func finishJournalUpload(_ upload: ActivityJournalUpload, for id: UUID, result: ActivityJournalMutationResult) throws -> Bool {
+        var manifest = try readManifest()
+        guard let index = journalUploadIndex(upload, id: id, in: manifest),
+              var state = manifest.records[index].journalSync else { return false }
+        let entry = try state.finish(result, sent: upload.mutation, local: manifest.records[index].journal)
+        manifest.records[index].journal = entry
+        manifest.records[index].journalSync = state
+        try writeManifest(manifest)
+        return true
+    }
+
+    static func rejectJournalUpload(_ upload: ActivityJournalUpload, for id: UUID) throws {
+        var manifest = try readManifest()
+        guard let index = journalUploadIndex(upload, id: id, in: manifest) else { return }
+        // A validation failure cannot have committed this attempt. A new save
+        // can send the latest local value while retaining the acknowledged base.
+        manifest.records[index].journalSync?.attempt = nil
+        try writeManifest(manifest)
+    }
+
+    private static func journalUploadIndex(_ upload: ActivityJournalUpload, id: UUID, in manifest: ActivityRepositoryManifest) -> Int? {
+        let owner = ActivityAccountBoundary.context.owner
+        return manifest.records.firstIndex {
+            $0.owner == owner && $0.activity.id == id && $0.activity.sync?.serverActivityId == upload.serverID
+                && $0.journalSync?.attempt?.mutationId == upload.mutation.mutationId
+        }
     }
 
     static func mergePhotoMetadata(_ photos: [SavedPhoto], for id: UUID, appendIfGeneration: UInt64?, order: [String]?) throws {
@@ -932,7 +1025,7 @@ private nonisolated enum LocalActivityStore {
         return manifest.records[index].activity.withRoute(try loadRoute(for: clientID))
     }
 
-    static func adoptCanonical(_ canonical: SavedActivity, replacing source: SavedActivity, generation: UInt64, canonicalGeneration: UInt64?, receipt: ActivityReconciliationReceipt) throws -> SavedActivity? {
+    static func adoptCanonical(_ canonical: SavedActivity, replacing source: SavedActivity, generation: UInt64, canonicalGeneration: UInt64?, receipt: ActivityReconciliationReceipt, remoteJournal: ActivityJournalServerValue? = nil) throws -> SavedActivity? {
         try ActivityAccountBoundary.validate()
         var manifest = try readManifest(), owner = ActivityAccountBoundary.context.owner
         retain(receipt, in: &manifest)
@@ -970,8 +1063,21 @@ private nonisolated enum LocalActivityStore {
             try FileManager.default.copyItem(at: originalRoute, to: targetOriginal)
         }
         manifest.records.removeAll { $0.owner == owner && ($0.activity.id == source.id || $0.activity.id == canonical.id) }
-        manifest.records.append(.init(owner: owner, generation: generation, activity: canonical.withRoute(nil),
-            journal: ActivityJournalEntry.merging(target?.journal, with: original.journal)))
+        var record = target ?? ActivityRepositoryRecord(owner: owner, generation: generation, activity: canonical)
+        record.generation = generation
+        record.activity = canonical.withRoute(nil)
+        record.rejection = nil
+        if target?.activity.sync?.serverActivityId != canonical.sync?.serverActivityId {
+            // Revisions and attempts from a different server identity cannot be reused.
+            record.journalSync = nil
+        }
+        _ = try record.observeJournal(remoteJournal)
+        record.setLocalJournal(ActivityJournalEntry.merging(record.journal, with: original.journal))
+        if record.journalSync == nil, original.hasPendingJournal {
+            // A source edited back to empty still carries a durable clear intent.
+            record.journalSync = .init(pending: true)
+        }
+        manifest.records.append(record)
         retain(receipt, in: &manifest)
         try writeManifest(manifest)
         try FileManager.default.removeItem(at: journal)

@@ -221,6 +221,7 @@ final class ActivitySyncCoordinator: ObservableObject {
         if taskID == id { task = nil; taskID = nil }
         if activities?.retryablePendingActivityCount ?? 0 > 0
           || activities?.repositoryProjection.reconciliation != nil
+          || activities?.journalSyncNeedsRetry == true
         {
           scheduleRetry(context: context)
         } else {

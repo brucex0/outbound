@@ -76,6 +76,33 @@ nonisolated struct ActivityRepositoryRecord: Codable {
   var activity: SavedActivity
   var rejection: String? = nil
   var journal: ActivityJournalEntry? = nil
+  var journalSync: ActivityJournalSyncState? = nil
+
+  var hasPendingJournal: Bool {
+    owner.hasPrefix("account:") && (journalSync?.pending ?? (journal?.isEmpty == false))
+  }
+
+  mutating func setLocalJournal(_ entry: ActivityJournalEntry?) {
+    guard journal != entry else { return }
+    journal = entry
+    guard owner.hasPrefix("account:") else { return }
+    if journalSync == nil { journalSync = .init(pending: true) }
+    journalSync?.pending = true
+  }
+
+  mutating func observeJournal(_ value: ActivityJournalServerValue?) throws -> Bool {
+    // Null and omission both mean that this response has no revision evidence.
+    guard owner.hasPrefix("account:"), let value,
+          value.revision > (journalSync?.server?.revision ?? 0) else { return false }
+    if hasPendingJournal {
+      guard let attempt = journalSync?.attempt, attempt.mutationId == value.mutationId else { return false }
+      journal = try journalSync?.finish(.init(result: .saved, journal: value), sent: attempt, local: journal)
+    } else {
+      journal = value.entry.storedValue
+      journalSync = .init(server: value, pending: false)
+    }
+    return true
+  }
 }
 
 /// The activity, exact receipt, ownership and outbox are published with one atomic file rename.

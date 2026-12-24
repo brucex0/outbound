@@ -155,6 +155,10 @@ final class APIClient {
         return ids
     }
 
+    func saveActivityJournal(serverID: String, mutation: ActivityJournalMutation) async throws -> ActivityJournalMutationResult {
+        try await put("/activities/\(serverID)/journal", body: mutation, headers: Self.garminLinkHeaders)
+    }
+
     func fetchCachedActivityChanges(_ records: [CachedActivityVersion]) async throws -> ActivitySyncListResponse {
         #if DEBUG
         if DebugActivityRepositoryTransport.enabled { return .init(activities: [], hasMore: false, nextCursor: nil) }
@@ -1475,12 +1479,13 @@ final class APIClient {
         }
     }
 
-    private func put<T: Decodable, B: Encodable>(_ path: String, body: B) async throws -> T {
+    private func put<T: Decodable, B: Encodable>(_ path: String, body: B, headers: [String: String] = [:]) async throws -> T {
         return try await ActivityAccountBoundary.withAccount {
             try ActivityAccountBoundary.validate()
             var req = URLRequest(url: url(for: path))
             req.httpMethod = "PUT"
             configureLocale(on: &req)
+            for (field, value) in headers { req.setValue(value, forHTTPHeaderField: field) }
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             if let token = try await resolvedAuthToken() {
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -3291,6 +3296,7 @@ struct ActivitySyncListResponse: Decodable {
 }
 
 struct RemoteActivityRecord: Decodable {
+    var journal: ActivityJournalServerValue? = nil
     var completionPolicyVersion: String? = nil
     var completion: ActivityCompletionAssociation? = nil
     let id: String

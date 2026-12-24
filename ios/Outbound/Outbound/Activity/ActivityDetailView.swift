@@ -508,7 +508,6 @@ struct ActivityDetailView: View {
                                 .padding(.top, 14)
                         }
                         statsHeroSection
-                        if let journalEntry { ActivityJournalDetailSection(entry: journalEntry) }
                         if showsPrivateDetails, showsMetadataSection { metadataSection }
                         if showsPrivateDetails, currentActivity.activityType == .running,
                            let cadence = currentActivity.cadence, !(cadence.samples ?? []).isEmpty {
@@ -770,6 +769,12 @@ struct ActivityDetailView: View {
 
             if !currentActivity.photos.isEmpty || photoPlaceholderCount > 0 {
                 activityPhotoStrip
+            }
+            if let journalEntry {
+                ActivityJournalDetailSection(
+                    entry: journalEntry,
+                    isAccountJournal: activityStore.activityAccountContext.owner.hasPrefix("account:")
+                )
             }
 
             LazyVGrid(
@@ -2143,6 +2148,8 @@ private struct EditActivityView: View {
     @State private var latestJournal: ActivityJournalEntry?
     @State private var showsMergedActivity = false
     @State private var openedJournal: ActivityJournalEntry?
+    @State private var showsJournalFields = false
+    @State private var didTrackJournalExpansion = false
     @State private var editorAccount: ActivityAccountContext
     @State private var journalNote: String
     @State private var journalTagsText: String
@@ -2190,10 +2197,6 @@ private struct EditActivityView: View {
                         DatePicker("Date", selection: $startedAt)
                     }
 
-                    if openedJournal != nil {
-                        editorCard("activity.journal.title") { journalFields }
-                    }
-
                     ActivityPhotoReviewSection(
                         photos: draftPhotos,
                         selectedPhotoIDs: $selectedPhotoIDs,
@@ -2208,6 +2211,8 @@ private struct EditActivityView: View {
                         thumbnail: photoThumbnail
                     )
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+
+                    if openedJournal != nil { journalDisclosure }
 
                     editorCard("activity.edit.details") {
                         HStack {
@@ -2302,6 +2307,7 @@ private struct EditActivityView: View {
                 openedJournal = latest
                 journalNote = review.note
                 journalTagsText = review.tags.joined(separator: ", ")
+                showsJournalFields = true
             }
             Button(String(localized: "summary.discard.confirmation.keep_editing", defaultValue: "Keep editing"), role: .cancel) {}
         } message: { _ in
@@ -2400,10 +2406,41 @@ private struct EditActivityView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
     }
 
+    private var journalDisclosure: some View {
+        DisclosureGroup(isExpanded: $showsJournalFields) {
+            if showsJournalFields {
+                journalFields
+                    .padding(.top, OutboundSpacing.compact)
+            }
+        } label: {
+            ActivityJournalDisclosureLabel(title: String(localized: "activity.journal.title", defaultValue: "Journal"))
+        }
+        .padding(OutboundSpacing.screen)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: OutboundRadius.card))
+        .accessibilityIdentifier("EditActivityJournalDisclosure")
+        .onChange(of: showsJournalFields) { _, expanded in
+            if expanded, !didTrackJournalExpansion {
+                didTrackJournalExpansion = true
+                Task {
+                    await analyticsManager?.track(.init(.featureExposed, properties: [
+                        .feature: .string("activity_journal"), .result: .string("opened_editor")
+                    ]))
+                }
+            }
+            if !expanded, focusedInput == "journalNote" || focusedInput == "journalTags" {
+                focusedInput = nil
+            }
+        }
+    }
+
     private var journalFields: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-            ActivityJournalPrivacyLabel()
+            ActivityJournalPrivacyLabel(isAccountJournal: editorAccount.owner.hasPrefix("account:"))
             ActivityJournalNoteField(note: $journalNote, focus: $focusedInput, field: "journalNote")
+                .task {
+                    guard showsJournalFields, !Task.isCancelled else { return }
+                    focusedInput = "journalNote"
+                }
             TextField(
                 String(localized: "activity.journal.tags", defaultValue: "Tags"),
                 text: $journalTagsText
@@ -2416,6 +2453,11 @@ private struct EditActivityView: View {
             Text(String(localized: "activity.journal.tags.hint", defaultValue: "Separate tags with commas."))
                 .outboundTextStyle(.caption)
                 .foregroundStyle(.secondary)
+            if editorAccount.owner.hasPrefix("account:"), !journalDraft.fitsServerLimits {
+                Text(String(localized: "activity.journal.sync_limit", defaultValue: "This journal is too large to sync. Shorten it to save it to your account."))
+                    .outboundTextStyle(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if !reusableJournalTags.isEmpty {
                 Menu {
                     ForEach(reusableJournalTags, id: \.self) { tag in

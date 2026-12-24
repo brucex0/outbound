@@ -234,6 +234,83 @@ struct ActivityPersistenceTests {
         } catch ActivityJournalWriteConflict.activityUnavailable {}
     }
 
+    @Test func privateJournalOutboxSurvivesNewerEditsAndRestoresAcrossLocalCaches() async throws {
+        let originalAccount = ActivityAccountBoundary.current.owner
+        let account = "journal-test-\(UUID().uuidString)"
+        ActivityAccountBoundary.activate(account)
+        defer {
+            ActivityAccountBoundary.activate(originalAccount.hasPrefix("account:") ? String(originalAccount.dropFirst("account:".count)) : nil)
+        }
+        let persistence = ActivityPersistence.shared
+        let entry = ActivityJournalEntry(note: "River path", tags: ["Trail"])
+        let unsynced = try await saveJournalFixture(persistence, journal: entry)
+        #expect(try await persistence.prepareJournalUpload(for: unsynced.id) == nil)
+        let synced = unsynced.withSync(.init(clientActivityId: unsynced.id.uuidString, serverActivityId: "synthetic-journal",
+            lastAttemptAt: nil, syncedAt: Date(), lastError: nil, localUpdatedAt: Date()))
+        try await persistence.replaceOrInsert(synced)
+        let first = try #require(await persistence.prepareJournalUpload(for: synced.id))
+        #expect(first.mutation.baseRevision == 0)
+        #expect(first.mutation.entry == entry)
+        let decodedLegacy = try JSONDecoder().decode(ActivityRepositoryRecord.self, from:
+            JSONEncoder().encode(ActivityRepositoryRecord(owner: "account:\(account)", generation: 1, activity: synced, journal: entry)))
+        #expect(decodedLegacy.journalSync == nil)
+        #expect(decodedLegacy.hasPendingJournal)
+        var guest = decodedLegacy
+        guest.owner = "guest"
+        #expect(!guest.hasPendingJournal)
+
+        let newer = ActivityJournalEntry(note: "River path past the bridge", tags: ["Trail", "Bridge"])
+        try await persistence.updateJournal(.init(baseline: entry, draft: newer), for: synced.id)
+        let retry = try #require(await ActivityPersistence().prepareJournalUpload(for: synced.id))
+        #expect(retry.mutation == first.mutation)
+        let firstValue = ActivityJournalServerValue(revision: 1, mutationId: first.mutation.mutationId, note: entry.note, tags: entry.tags)
+        #expect(try await persistence.finishJournalUpload(first, for: synced.id, result: .init(result: .saved, journal: firstValue)))
+        #expect(try await persistence.snapshot().journalEntries[synced.id] == newer)
+        let second = try #require(await persistence.prepareJournalUpload(for: synced.id))
+        #expect(second.mutation.baseRevision == 1)
+        #expect(second.mutation.mutationId != first.mutation.mutationId)
+        #expect(second.mutation.entry == newer)
+        #expect(try await persistence.finishJournalUpload(first, for: synced.id, result: .init(result: .saved, journal: firstValue)) == false)
+
+        let secondValue = ActivityJournalServerValue(revision: 2, mutationId: second.mutation.mutationId, note: newer.note, tags: newer.tags)
+        #expect(try await persistence.observeRemoteJournal(secondValue, activityID: synced.id, serverID: second.serverID))
+        #expect(try await persistence.prepareJournalUpload(for: synced.id) == nil)
+        try await persistence.delete(synced)
+        #expect(try await persistence.applyRemoteBaseline(synced, expectedGeneration: nil, remoteJournal: secondValue))
+        #expect(try await persistence.snapshot().journalEntries[synced.id] == newer)
+
+        let existingGeneration = try #require(await persistence.generation(for: synced.id))
+        #expect(try await persistence.applyRemoteBaseline(synced, expectedGeneration: existingGeneration))
+        #expect(try await persistence.snapshot().journalEntries[synced.id] == newer)
+        try await persistence.updateJournal(.init(baseline: newer, draft: .init()), for: synced.id)
+        let clear = try #require(await persistence.prepareJournalUpload(for: synced.id))
+        #expect(clear.mutation.baseRevision == 2)
+        #expect(clear.mutation.entry.isEmpty)
+
+        let accountContext = ActivityAccountBoundary.current
+        ActivityAccountBoundary.activate("journal-other-\(UUID().uuidString)")
+        #expect(try await persistence.pendingJournalIDs().isEmpty)
+        #expect(try await persistence.snapshot().journalEntries[synced.id] == nil)
+        let tombstone = ActivityJournalServerValue(revision: 3, mutationId: clear.mutation.mutationId, note: "", tags: [])
+        do {
+            _ = try await ActivityAccountBoundary.$operation.withValue(accountContext) {
+                try await persistence.finishJournalUpload(clear, for: synced.id, result: .init(result: .saved, journal: tombstone))
+            }
+            Issue.record("A prior account response reached its journal after switching accounts")
+        } catch is CancellationError {}
+
+        ActivityAccountBoundary.activate(account)
+        #expect(try await persistence.finishJournalUpload(clear, for: synced.id, result: .init(result: .saved, journal: tombstone)))
+        #expect(try await persistence.observeRemoteJournal(secondValue, activityID: synced.id, serverID: clear.serverID) == false)
+        #expect(try await persistence.snapshot().journalEntries[synced.id] == nil)
+        #expect(try await persistence.pendingJournalIDs().isEmpty)
+        try await persistence.delete(synced)
+        #expect(try await persistence.applyRemoteBaseline(synced, expectedGeneration: nil, remoteJournal: tombstone))
+        #expect(try await persistence.snapshot().journalEntries[synced.id] == nil)
+        #expect(try await persistence.pendingJournalIDs().isEmpty)
+        try await persistence.delete(synced)
+    }
+
     private func saveJournalFixture(_ persistence: ActivityPersistence, journal: ActivityJournalEntry? = nil) async throws -> SavedActivity {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let summary = ActivitySummary(startedAt: start, endedAt: start.addingTimeInterval(900), durationSecs: 900,
