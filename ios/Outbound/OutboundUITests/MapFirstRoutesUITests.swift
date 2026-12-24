@@ -267,16 +267,15 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["loop.settings"].exists)
         XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Import"].isHittable)
         XCTAssertFalse(app.buttons["loop.generate"].exists)
-        capture(app, "Shared Nearby map and persistent modes")
-        app.buttons["loop.details"].tap()
-        let nearbyPreview = app.navigationBars["Route preview"]
-        XCTAssertTrue(nearbyPreview.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["loop.customize"].exists)
-        capture(app, "Nearby route preview with details and Close")
-        nearbyPreview.buttons["Close"].tap()
-        XCTAssertTrue(nearbyPreview.waitForNonExistence(timeout: 5))
-        assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
+        let card = app.scrollViews["loop.candidate.0"]
+        let elevation = card.descendants(matching: .any)["route.elevation_profile"].firstMatch
+        XCTAssertTrue(elevation.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(elevation.frame.height, 0)
+        XCTAssertGreaterThanOrEqual(elevation.frame.minY, card.frame.minY - 1)
+        XCTAssertLessThanOrEqual(elevation.frame.maxY, card.frame.maxY + 1, "The chart fits at the default text size")
+        XCTAssertFalse(card.buttons["loop.details"].exists)
         XCTAssertTrue(app.buttons["loop.use_route"].isEnabled)
+        capture(app, "Shared Nearby map with inline elevation and Use")
         chooseFinderMode("Create", in: app)
         let waypoints = app.buttons["loop.waypoints"]
         let addWaypoint = app.buttons["loop.add_waypoint"]
@@ -437,12 +436,16 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["loop.nearby"].exists)
         XCTAssertFalse(app.buttons["loop.generate"].exists)
         XCTAssertFalse(app.buttons["route.find.search_area"].exists, "Programmatic route fit is not a pan")
-        capture(app, "Compact Find map with one search and primary Use")
+        let elevation = app.descendants(matching: .any)["route.elevation_profile"].firstMatch
+        XCTAssertTrue(elevation.waitForExistence(timeout: 5))
+        capture(app, "Compact Find map with inline elevation and primary Use")
         app.buttons["loop.nearby_marker.1"].tap()
         assertSettledCard(in: app, position: "2 of 10")
-        capture(app, "Map marker selects corresponding comparison card")
+        XCTAssertFalse(elevation.exists, "A route without elevation cannot display the previous route's chart")
+        capture(app, "Map marker selects the comparison card without elevation")
         app.scrollViews["loop.candidate.1"].swipeRight()
         assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
+        XCTAssertTrue(elevation.waitForExistence(timeout: 5))
         let recenterTitle = app.staticTexts["loop.card_title"]
         let recenterFrame = recenterTitle.frame
         fixture.delayPublicRoutes(3)
@@ -535,7 +538,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)], timeout: 5) == .completed)
         XCTAssertEqual(start.value as? String, typedDraft)
         chooseFinderMode("Nearby", in: app)
-        XCTAssertTrue(app.buttons["loop.details"].waitForExistence(timeout: 10))
+        assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
         XCTAssertFalse(app.textFields["loop.start"].exists)
         chooseFinderMode("Create", in: app)
         XCTAssertEqual(start.value as? String, typedDraft)

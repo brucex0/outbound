@@ -22,7 +22,7 @@ struct RouteElevationProfileReader<Content: View>: View {
 struct RouteElevationProfileChart: View {
     enum Surface: String {
         case findPreview = "find_preview"
-        case plannerDetails = "planner_details"
+        case plannerCard = "planner_card"
     }
 
     let profile: RouteElevationProfile
@@ -32,8 +32,13 @@ struct RouteElevationProfileChart: View {
 
     @Environment(\.outboundTheme) private var theme
     @Environment(\.analyticsManager) private var analytics
-    @ScaledMetric(relativeTo: .caption) private var compactHeight = 100.0
+    @ScaledMetric(relativeTo: .caption) private var previewHeight = 150.0
+    @ScaledMetric(relativeTo: .caption) private var cardHeight = 72.0
     @State private var trackedExposure = false
+
+    private var title: String {
+        String(localized: "route.elevation.profile", defaultValue: "Elevation profile")
+    }
 
     private struct PlotPoint {
         let distance: Double
@@ -49,11 +54,14 @@ struct RouteElevationProfileChart: View {
         let upperBound = high + padding
         if lowerBound.isFinite, upperBound.isFinite, lowerBound < upperBound {
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                Text(String(localized: "route.elevation.profile", defaultValue: "Elevation profile"))
-                    .outboundTextStyle(.sectionHeading)
-                    .accessibilityAddTraits(.isHeader)
+                if surface == .findPreview {
+                    Text(title)
+                        .outboundTextStyle(.sectionHeading)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 chart(elevationScale: lowerBound...upperBound)
-                    .frame(height: compactHeight * (surface == .plannerDetails ? 1 : 1.5))
+                    .frame(height: surface == .plannerCard ? cardHeight : previewHeight)
+                    .accessibilityLabel(Text(title), isEnabled: surface == .plannerCard)
                     .accessibilityIdentifier("route.elevation_profile")
                     .onScrollVisibilityChange(threshold: 0.25) { visible in
                         guard visible, !trackedExposure else { return }
@@ -77,9 +85,7 @@ struct RouteElevationProfileChart: View {
         let breaks = profile.overlappingBreaksM.map { units.distanceValue(meters: reversed ? profile.distanceM - $0 : $0) }
         let x = PlottableProjection<PlotPoint, Double>.value(units.distanceLabel, \.distance)
         let y = PlottableProjection<PlotPoint, Double>.value(units.elevationLabel, \.elevation)
-        let series = PlottableProjection<PlotPoint, Int>.value(
-            String(localized: "route.elevation.profile", defaultValue: "Elevation profile"), \.series
-        )
+        let series = PlottableProjection<PlotPoint, Int>.value(title, \.series)
 
         return Chart {
             AreaPlot(points, x: x, yStart: .value(units.elevationLabel, elevationScale.lowerBound), yEnd: y, series: series)
@@ -110,7 +116,7 @@ struct RouteElevationProfileChart: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: surface == .plannerDetails ? 2 : 3)) { value in
+            AxisMarks(position: .leading, values: .automatic(desiredCount: surface == .plannerCard ? 2 : 3)) { value in
                 AxisGridLine().foregroundStyle(.quaternary)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {

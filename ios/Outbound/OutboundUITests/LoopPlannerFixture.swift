@@ -200,14 +200,21 @@ final class LoopPlannerFixture: @unchecked Sendable {
         if path == "/routes/public-routes" {
             if publicRoutesOutcome == "failed" { return (503, ["error": "synthetic_failure"]) }
             if publicRoutesOutcome != "available" { return (200, ["trails": [], "coverage": publicRoutesOutcome]) }
-            func trail(_ id: String, name: String, length: Double, longitudeOffset: Double = 0, middleLatitudeOffset: Double = 0, section: Bool = false) -> [String: Any] {
-                ["id": id, "name": name, "distanceM": length,
-                 "points": [["latitude": 47.6101, "longitude": -122.2015 + longitudeOffset],
-                            ["latitude": 47.6101 + length / 222390 + middleLatitudeOffset, "longitude": -122.2015 + longitudeOffset],
-                            ["latitude": 47.6101 + length / 111195, "longitude": -122.2015 + longitudeOffset]],
-                 "accessOffsetM": 25, "start": ["latitude": 47.6101, "longitude": -122.2015 + longitudeOffset],
-                 "attribution": "Synthetic public map source", "shape": "linear", "section": section,
-                 "provenance": ["provider": "osm", "canonical": true, "attribution": "Synthetic public map source"]]
+            func trail(_ id: String, name: String, length: Double, longitudeOffset: Double = 0,
+                       middleLatitudeOffset: Double = 0, section: Bool = false, altitudes: [Double] = []) -> [String: Any] {
+                let longitude = -122.2015 + longitudeOffset
+                var points = [["latitude": 47.6101, "longitude": longitude],
+                              ["latitude": 47.6101 + length / 222390 + middleLatitudeOffset, "longitude": longitude],
+                              ["latitude": 47.6101 + length / 111195, "longitude": longitude]]
+                for (index, altitude) in zip(points.indices, altitudes) {
+                    points[index]["altitude"] = altitude
+                }
+                return [
+                    "id": id, "name": name, "distanceM": length, "points": points,
+                    "accessOffsetM": 25, "start": ["latitude": 47.6101, "longitude": longitude],
+                    "attribution": "Synthetic public map source", "shape": "linear", "section": section,
+                    "provenance": ["provider": "osm", "canonical": true, "attribution": "Synthetic public map source"]
+                ]
             }
             if mapFirstEnabled == true {
                 let alternatives = (1...9).map { index in
@@ -217,7 +224,8 @@ final class LoopPlannerFixture: @unchecked Sendable {
                           // adjacent hit targets without changing route length/start.
                           middleLatitudeOffset: index == 1 ? 0.015 : 0)
                 }
-                return (200, ["coverage": "available", "trails": [trail("public-trail-fixture", name: "Synthetic riverside trail", length: 5000)] + alternatives + [
+                let riverside = trail("public-trail-fixture", name: "Synthetic riverside trail", length: 5000, altitudes: [14, 68, 32])
+                return (200, ["coverage": "available", "trails": [riverside] + alternatives + [
                     trail("public-short", name: "Out of band short trail", length: 500),
                     trail("public-section", name: "Split trail section", length: 5000, section: true)]])
             }

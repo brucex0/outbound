@@ -117,7 +117,6 @@ private struct LoopPlannerScreen: View {
     @FocusState private var placeSearchFocused: Bool
     @FocusState private var startSearchFocused: Bool
     @State private var searchAreaCenter: CLLocationCoordinate2D?
-    @State private var detailsCandidate: LoopPlanningCandidate?
     @State private var routeSearchFilter: RouteFindView.Filter?
     @State private var query = ""
     @State private var startQuery = ""
@@ -234,9 +233,6 @@ private struct LoopPlannerScreen: View {
                             })
                     }
                     .environment(\.outboundTheme, theme).preferredColorScheme(colorScheme).tint(theme.accentColor)
-                }
-                .sheet(isPresented: Binding(get: { detailsCandidate != nil }, set: { if !$0 { detailsCandidate = nil } })) {
-                    if let candidate = detailsCandidate { detailsSheet(candidate) }
                 }
                 .onChange(of: session.waypoints.map(\.id)) { _, _ in
                     showingWaypointName = nil; needsInputFit = true; fitCandidates()
@@ -1032,7 +1028,16 @@ private struct LoopPlannerScreen: View {
         }
     }
     private func compactFindCard(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
-        ScrollView(.vertical) {
+        // Keep the profile on its own card while it swipes away. A prefetched
+        // card can request a profile only after it becomes the settled page.
+        let showsElevation = cardTargetDeck == deck && settledCardID == candidate.id
+        let prepared = showsElevation ? (session.savedRoute(for: candidate)
+            ?? session.restoredRoute.flatMap { $0.id == candidate.id ? $0 : nil }) : nil
+        // Prepared routes retain original segment boundaries lost in candidate points.
+        let geometry: RouteElevationProfile.Geometry? = showsElevation
+            ? (prepared.map { .prepared($0.withDirection(.forward)) } ?? .candidate(candidate.points)) : nil
+        let reversed = prepared?.direction == .reverse
+        return ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
@@ -1046,30 +1051,35 @@ private struct LoopPlannerScreen: View {
                         mapFirstComparisonAction(candidate, index: index, deck: deck)
                     }
                 } else { mapFirstComparisonHeader(candidate, index: index, deck: deck) }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: OutboundSpacing.standard) {
-                        candidateMetrics(candidate)
-                        Spacer(minLength: 0)
-                        candidateDetailsButton(candidate, index: index, deck: deck)
-                    }
-                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                        candidateMetrics(candidate)
-                        candidateDetailsButton(candidate, index: index, deck: deck)
-                    }
+                RouteElevationProfileReader(geometry: geometry, isCurrent: { session.current }) { elevation in
+                    compactFindMetrics(candidate, elevation: elevation, reversed: reversed)
                 }
                 if !candidate.attribution.isEmpty {
                     Text(candidate.attribution).outboundTextStyle(.caption).foregroundStyle(.secondary)
                 }
+                if session.showingSaved && !usesAccessibleGarminCard {
+                    savedDirectionControl(candidate)
+                        .disabled(!isSettledCard(candidate, index: index, deck: deck))
+                }
+                candidateContext(candidate)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.accessibilityIdentifier("loop.candidate.\(index)")
     }
-    private func candidateDetailsButton(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
-        Button(String(localized: "Details")) {
-            guard isSettledCard(candidate, index: index, deck: deck), session.current else { return }
-            detailsCandidate = candidate
-        }.buttonStyle(OutboundButtonStyle(.secondary))
-            .disabled(!isSettledCard(candidate, index: index, deck: deck))
-            .accessibilityIdentifier("loop.details")
+    private func compactFindMetrics(_ candidate: LoopPlanningCandidate, elevation: RouteElevationProfile.Preview?, reversed: Bool) -> some View {
+        let fallbackClimb = elevation?.climbM(reversed: reversed)
+        return VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: OutboundSpacing.standard) {
+                    candidateMetrics(candidate, fallbackClimb: fallbackClimb)
+                }
+                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                    candidateMetrics(candidate, fallbackClimb: fallbackClimb)
+                }
+            }
+            if let profile = elevation?.profile {
+                RouteElevationProfileChart(profile: profile, units: session.units, surface: .plannerCard, reversed: reversed)
+            }
+        }
     }
     private func accessibleGarminCard(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
         let settled = isSettledCard(candidate, index: index, deck: deck)
@@ -1171,7 +1181,7 @@ private struct LoopPlannerScreen: View {
     }
     private var comparisonSummaryHeight: CGFloat {
         if session.mapFirstEnabled {
-            if compactFind { return dynamicTypeSize.isAccessibilitySize ? 200 : 125 }
+            if compactFind { return dynamicTypeSize.isAccessibilitySize ? 200 : 125 + OutboundSpacing.compact }
             // One bounded content area across both sets. Optional details and
             // public credit scroll within it instead of moving map controls.
             let limit = min(dynamicTypeSize.isAccessibilitySize ? 220 : 144, max(120, CGFloat(viewportHeight) * 0.30))
@@ -1604,7 +1614,7 @@ private struct LoopPlannerScreen: View {
             .onMapCameraChange(frequency: .onEnd) { context in
                 guard compactFind else { return }
                 guard camera.positionedByUser else { searchAreaCenter = nil; return }
-                guard !startDragActive, !sharedMapPlacement, presentation.sheet == nil, routeSearchFilter == nil, detailsCandidate == nil else { return }
+                guard !startDragActive, !sharedMapPlacement, presentation.sheet == nil, routeSearchFilter == nil else { return }
                 searchAreaCenter = context.region.center
             }
             .onChange(of: startDragActive) { _, active in
@@ -1732,58 +1742,24 @@ private struct LoopPlannerScreen: View {
         .accessibilityIdentifier("loop.waypoint")
         .allowsHitTesting(!session.choosingStart)
     }
-    private func detailsSheet(_ candidate: LoopPlanningCandidate) -> some View {
-        let saved = session.savedRoute(for: candidate)
-        let currentCandidate = saved.flatMap { _ in session.candidates.first { $0.id == candidate.id } } ?? candidate
-        let prepared = saved ?? session.restoredRoute.flatMap { $0.id == candidate.id ? $0 : nil }
-        // Saved previews retain the original segment boundaries, which are absent from candidate points.
-        let geometry: RouteElevationProfile.Geometry = prepared.map { .prepared($0.withDirection(.forward)) }
-            ?? .candidate(candidate.points)
-        return RouteElevationProfileReader(geometry: geometry, isCurrent: { session.current }) { elevation in
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-                        Text(candidateTitle(candidate, number: selectedIndex + 1)).outboundTextStyle(.title)
-                        candidateSummary(currentCandidate, number: selectedIndex + 1, elevation: elevation,
-                                         reverseProfile: prepared?.direction == .reverse)
-                    }.padding(OutboundSpacing.screen)
-                }
-                .navigationTitle(String(localized: "route.find.preview", defaultValue: "Route preview"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close")) { detailsCandidate = nil } } }
-            }.environment(\.outboundTheme, theme).preferredColorScheme(colorScheme).tint(theme.accentColor)
-        }
-    }
-
-    private func candidateSummary(
-        _ candidate: LoopPlanningCandidate,
-        number: Int,
-        elevation: RouteElevationProfile.Preview? = nil,
-        reverseProfile: Bool = false
-    ) -> some View {
-        let fallbackClimb = elevation?.climbM(reversed: reverseProfile)
-        return VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+    private func candidateSummary(_ candidate: LoopPlanningCandidate, number: Int) -> some View {
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
             if !session.mapFirstEnabled {
                 Text(candidateTitle(candidate, number: number)).font(.title3.weight(.semibold))
             }
             if session.mapFirstEnabled {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: OutboundSpacing.standard) {
-                        candidateMetrics(candidate, fallbackClimb: fallbackClimb)
+                        candidateMetrics(candidate)
                     }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                        candidateMetrics(candidate, fallbackClimb: fallbackClimb)
+                        candidateMetrics(candidate)
                     }
                 }
             } else {
                 HStack(alignment: .top, spacing: OutboundSpacing.standard) {
-                    candidateMetrics(candidate, fallbackClimb: fallbackClimb)
+                    candidateMetrics(candidate)
                 }
-            }
-            if let profile = elevation?.profile {
-                RouteElevationProfileChart(profile: profile, units: session.units, surface: .plannerDetails,
-                                           reversed: reverseProfile)
-                    .padding(.vertical, OutboundSpacing.compact)
             }
             if session.canSaveAuthoredRoute(candidate), !selectionContext.selectsForGarminExport {
                 Button(String(localized: "Save")) {
@@ -1806,26 +1782,30 @@ private struct LoopPlannerScreen: View {
                     .disabled(saving).accessibilityIdentifier("loop.save_route")
             }
             if session.showingSaved && !usesAccessibleGarminCard { savedDirectionControl(candidate) }
-            if let association = candidate.provenance?.trailName, candidate.name != association {
-                Text(association).font(.caption).foregroundStyle(.secondary)
-            }
-            if session.enrichmentEnabled {
-                Text(candidate.quality?.coverage == "complete" && candidate.quality?.mappedCrossings != nil
-                     ? String(format: String(localized: "route.planner.mapped_crossings", defaultValue: "Mapped road crossings: %d"), candidate.quality?.mappedCrossings ?? 0)
-                     : candidate.quality?.coverage == "partial"
-                        ? String(localized: "route.planner.partial_crossings", defaultValue: "Mapped crossing data is partial")
-                        : String(localized: "route.planner.unknown_crossings", defaultValue: "Crossing data unavailable"))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if startDistance(candidate) >= 50 {
-                Text(String(format: String(localized: "route.planner.start_distance", defaultValue: "Route starts %@ from your chosen start"), session.units.distanceString(meters: startDistance(candidate), fractionDigits: 2)))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            candidateContext(candidate)
             if session.mapFirstEnabled && !candidate.attribution.isEmpty {
                 Text(candidate.attribution).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.vertical, OutboundSpacing.compact)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    @ViewBuilder private func candidateContext(_ candidate: LoopPlanningCandidate) -> some View {
+        if let association = candidate.provenance?.trailName, candidate.name != association {
+            Text(association).font(.caption).foregroundStyle(.secondary)
+        }
+        if session.enrichmentEnabled {
+            Text(candidate.quality?.coverage == "complete" && candidate.quality?.mappedCrossings != nil
+                 ? String(format: String(localized: "route.planner.mapped_crossings", defaultValue: "Mapped road crossings: %d"), candidate.quality?.mappedCrossings ?? 0)
+                 : candidate.quality?.coverage == "partial"
+                    ? String(localized: "route.planner.partial_crossings", defaultValue: "Mapped crossing data is partial")
+                    : String(localized: "route.planner.unknown_crossings", defaultValue: "Crossing data unavailable"))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        let offset = startDistance(candidate)
+        if offset >= 50 {
+            Text(String(format: String(localized: "route.planner.start_distance", defaultValue: "Route starts %@ from your chosen start"), session.units.distanceString(meters: offset, fractionDigits: 2)))
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
     @ViewBuilder private func candidateMetrics(_ candidate: LoopPlanningCandidate, fallbackClimb: Double? = nil) -> some View {
         metric(symbol: "arrow.left.and.right", label: String(localized: "route.planner.distance", defaultValue: "Distance"),
